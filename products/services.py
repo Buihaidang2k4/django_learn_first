@@ -7,6 +7,7 @@ gọi dịch vụ khác hoặc ghi audit log.
 import uuid
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from .dto import (
@@ -45,10 +46,42 @@ def _generate_product_code(category_id: int | None = None) -> str:
     return f"{prefix}-{date_part}-{random_part}"
 
 
-def list_products() -> list[ProductResponseDTO]:
-    """Lấy danh sách sản phẩm dưới dạng Response DTO."""
-    products = Product.objects.all()
-    return [_to_response_dto(product) for product in products]
+def to_response_dto(product: Product) -> ProductResponseDTO:
+    """Bản public của _to_response_dto để view map từng trang kết quả."""
+    return _to_response_dto(product)
+
+
+def list_products(
+    name: str | None = None,
+    min_price=None,
+    max_price=None,
+    is_active: bool | None = None,
+    category_id: int | None = None,
+) -> QuerySet[Product]:
+    """Trả về QuerySet đã lọc ở tầng database (lazy, chưa chạy query).
+
+    View phân trang QuerySet này (LIMIT/OFFSET) rồi mới map sang DTO,
+    nên không bao giờ nạp toàn bộ bảng vào bộ nhớ.
+    """
+    queryset = Product.objects.all().order_by("-created_at", "-id")
+
+    if name:
+        queryset = queryset.filter(name__icontains=name.strip())
+    if min_price is not None:
+        queryset = queryset.filter(price__gte=min_price)
+    if max_price is not None:
+        queryset = queryset.filter(price__lte=max_price)
+    if is_active is not None:
+        queryset = queryset.filter(is_active=is_active)
+    if category_id is not None:
+        queryset = queryset.filter(category_id=category_id)
+
+    return queryset
+
+
+def create_category(name: str, description: str = "") -> Category:
+    """Tạo danh mục mới và trả về model Category."""
+    return Category.objects.create(name=name, description=description)
 
 
 def get_product_by_id(product_id: int) -> ProductResponseDTO:
