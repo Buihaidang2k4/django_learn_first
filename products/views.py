@@ -51,7 +51,7 @@ class ProductListCreateAPIView(APIView):
 
     def get(self, request):
         # Kiểm tra query params, sai định dạng -> 400.
-        filters = ProductFilterSerializer(data=request.query_params)
+        filters = ProductFilterSerializer(data=request.query_params.dict())
         filters.is_valid(raise_exception=True)
 
         # Service trả QuerySet đã lọc trong database (chưa chạy query).
