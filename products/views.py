@@ -1,10 +1,11 @@
 """API endpoint viết bằng APIView, điều phối HTTP và gọi Service Layer."""
 from dataclasses import asdict
 
-from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import permissions, status, mixins, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from commons.permissions import AUTHENTICATED, MANAGER, PUBLIC, STAFF, GroupAccess
 
 from .dto import CreateProductDTO, UpdateProductDTO, _UNSET
 from .models import Category, Product
@@ -43,11 +44,14 @@ def _to_update_product_dto(validated_data: dict) -> UpdateProductDTO:
 class ProductViewSet(mixins.CreateModelMixin,mixins.ListModelMixin,viewsets.GenericViewSet):
     queryset = Product.objects.all().order_by('-created_at')
     serializer_class = ProductSerializer
+    permission_classes = [GroupAccess]
+    group_access = {"GET": PUBLIC, "POST": [STAFF, MANAGER]}
 
 class ProductListCreateAPIView(APIView):
     """GET /products/ để list (có filter & phân trang); POST /products/ để tạo mới."""
 
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [GroupAccess]
+    group_access = {"GET": PUBLIC, "POST": [STAFF, MANAGER]}
 
     def get(self, request):
         # Kiểm tra query params, sai định dạng -> 400.
@@ -79,7 +83,13 @@ class ProductListCreateAPIView(APIView):
 class ProductDetailAPIView(APIView):
     """GET/PUT/PATCH/DELETE /products/<pk>/."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [GroupAccess]
+    group_access = {
+        "GET": AUTHENTICATED,
+        "PUT": [STAFF, MANAGER],
+        "PATCH": [STAFF, MANAGER],
+        "DELETE": [MANAGER],
+    }
 
     def get(self, request, pk: int):
         try:
@@ -156,7 +166,8 @@ class ProductDetailAPIView(APIView):
 class CategoryListCreateAPIView(APIView):
     """GET/POST /categories/ để quản lý danh mục."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [GroupAccess]
+    group_access = {"GET": AUTHENTICATED, "POST": [STAFF, MANAGER]}
 
     def get(self, request):
         categories = Category.objects.all()

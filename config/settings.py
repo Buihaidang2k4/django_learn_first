@@ -4,11 +4,22 @@ from pathlib import Path
 from dotenv import load_dotenv
 from datetime import timedelta
 
+from .vault import load_vault_secrets
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Đọc biến môi trường từ file .env; không commit .env lên Git.
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.getenv("SECRET_KEY")
+# Secret (SECRET_KEY, DB_USER, DB_PASSWORD, DB_NAME) lấy từ Vault nếu có VAULT_ADDR.
+# Chưa cấu hình Vault hoặc Vault thiếu khóa nào thì dùng giá trị trong .env.
+_VAULT = load_vault_secrets()
+
+
+def get_secret(key, default=None):
+    return _VAULT.get(key) or os.getenv(key, default)
+
+
+SECRET_KEY = get_secret("SECRET_KEY")
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 ALLOWED_HOSTS = [host.strip() for host in os.getenv(
     "ALLOWED_HOSTS", "127.0.0.1,localhost"
@@ -65,9 +76,9 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DB_NAME"),
-        "USER": os.getenv("DB_USER"),
-        "PASSWORD": os.getenv("DB_PASSWORD"),
+        "NAME": get_secret("DB_NAME"),
+        "USER": get_secret("DB_USER"),
+        "PASSWORD": get_secret("DB_PASSWORD"),
         "HOST": os.getenv("DB_HOST"),
         "PORT": os.getenv("DB_PORT"),
         "CONN_MAX_AGE": 60,
@@ -101,6 +112,24 @@ REST_FRAMEWORK = {
         "rest_framework.filters.SearchFilter",
     ),
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "simple": {
+            "format": "{asctime} {levelname} [{name}] {message}",
+            "style": "{",
+            "datefmt": "%H:%M:%S",
+        },
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "simple"},
+    },
+    "loggers": {
+        "django.db.backends": {"handlers": ["console"], "level": "DEBUG"},
+    },
 }
 
 SPECTACULAR_SETTINGS = {
