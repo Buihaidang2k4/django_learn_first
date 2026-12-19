@@ -6,17 +6,32 @@ gọi dịch vụ khác hoặc ghi audit log.
 """
 import uuid
 
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from .dto import (
+    BulkUpdateProductItemDTO,
     CreateProductDTO,
     ProductResponseDTO,
     UpdateProductDTO,
     _UNSET,
 )
 from .models import Category, Product
+
+BULK_BATCH_SIZE = 500
+PRODUCT_CACHE_TTL = 300
+
+
+def _product_cache_key(product_id: int) -> str:
+    return f"products:detail:{product_id}"
+
+
+def _invalidate_product_caches(product_ids: list[int]) -> None:
+    if product_ids:
+        cache.delete_many([_product_cache_key(pid) for pid in product_ids])
 
 
 def _to_response_dto(product: Product) -> ProductResponseDTO:
@@ -35,7 +50,23 @@ def _to_response_dto(product: Product) -> ProductResponseDTO:
 def _validate_category_exists(category_id: int) -> None:
     """Kiểm tra category_id có tồn tại trong bảng Category."""
     if not Category.objects.filter(pk=category_id).exists():
-        raise Category.DoesNotExist(f"Category with id {category_id} does not exist.")
+        raise Category.DoesNotExist(
+            _("Category with id %(id)s does not exist.") % {"id": category_id}
+        )
+
+
+def _validate_categories_exist(category_ids: set[int]) -> None:
+    """Kiểm tra nhiều category_id trong 1 câu query thay vì query lặp từng dòng."""
+    if not category_ids:
+        return
+    existing_ids = set(
+        Category.objects.filter(pk__in=category_ids).values_list("pk", flat=True)
+    )
+    missing_ids = sorted(category_ids - existing_ids)
+    if missing_ids:
+        raise Category.DoesNotExist(
+            _("Categories with ids %(ids)s do not exist.") % {"ids": missing_ids}
+        )
 
 
 def _generate_product_code(category_id: int | None = None) -> str:
@@ -85,9 +116,16 @@ def create_category(name: str, description: str = "") -> Category:
 
 
 def get_product_by_id(product_id: int) -> ProductResponseDTO:
-    """Lấy một sản phẩm theo id; DoesNotExist sẽ được view xử lý thành HTTP 404."""
+    """Lấy một sản phẩm theo id; ưu tiên đọc từ Redis cache trước khi query DB."""
+    cache_key = _product_cache_key(product_id)
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     product = Product.objects.get(pk=product_id)
-    return _to_response_dto(product)
+    dto = _to_response_dto(product)
+    cache.set(cache_key, dto, timeout=PRODUCT_CACHE_TTL)
+    return dto
 
 
 @transaction.atomic
@@ -132,6 +170,7 @@ def update_product(product_id: int, dto: UpdateProductDTO) -> ProductResponseDTO
             setattr(product, field, value)
 
     product.save()
+    transaction.on_commit(lambda: _invalidate_product_caches([product_id]))
     return _to_response_dto(product)
 
 
@@ -140,3 +179,104 @@ def delete_product(product_id: int) -> None:
     """Xóa sản phẩm theo id trong transaction."""
     product = Product.objects.get(pk=product_id)
     product.delete()
+    transaction.on_commit(lambda: _invalidate_product_caches([product_id]))
+
+
+@transaction.atomic
+def bulk_create_products(dtos: list[CreateProductDTO]) -> list[ProductResponseDTO]:
+    """Tạo hàng loạt sản phẩm bằng QuerySet.bulk_create().
+
+    Chỉ tốn 1 query kiểm tra category + (N / batch_size) query INSERT thay vì N query lẻ.
+    Lưu ý: bulk_create bỏ qua save() và Django signals.
+    """
+    category_ids = {dto.category_id for dto in dtos if dto.category_id is not None}
+    _validate_categories_exist(category_ids)
+
+    products = [
+        Product(
+            category_id=dto.category_id,
+            code=_generate_product_code(dto.category_id),
+            name=dto.name,
+            description=dto.description,
+            price=dto.price,
+            quantity=dto.quantity,
+            is_active=dto.is_active,
+        )
+        for dto in dtos
+    ]
+
+    # PostgreSQL tự gán lại id cho từng object trong danh sách trả về.
+    created = Product.objects.bulk_create(products, batch_size=BULK_BATCH_SIZE)
+    return [_to_response_dto(product) for product in created]
+
+
+@transaction.atomic
+def bulk_update_products(
+    dtos: list[BulkUpdateProductItemDTO],
+) -> list[ProductResponseDTO]:
+    """Cập nhật hàng loạt sản phẩm (mỗi dòng có thể khác giá trị) bằng bulk_update().
+
+    Dùng 1 query in_bulk() để nạp dữ liệu hiện tại, sau đó 1 query UPDATE cho mỗi batch.
+    Lưu ý: bulk_update không tự cập nhật auto_now nên phải gán tay updated_at.
+    """
+    product_ids = [dto.id for dto in dtos]
+    category_ids = {
+        dto.category_id
+        for dto in dtos
+        if dto.category_id is not _UNSET and dto.category_id is not None
+    }
+    _validate_categories_exist(category_ids)
+
+    existing_map = Product.objects.in_bulk(product_ids)
+    missing_ids = [pid for pid in product_ids if pid not in existing_map]
+    if missing_ids:
+        raise Product.DoesNotExist(
+            _("Products not found for ids: %(ids)s.") % {"ids": missing_ids}
+        )
+
+    now = timezone.now()
+    to_update: list[Product] = []
+    fields_to_update: set[str] = set()
+
+    for dto in dtos:
+        product = existing_map.get(dto.id)
+        updates = {
+            "name": dto.name,
+            "description": dto.description,
+            "price": dto.price,
+            "quantity": dto.quantity,
+            "is_active": dto.is_active,
+            "category_id": dto.category_id,
+        }
+
+        changed = False
+        for field, value in updates.items():
+            if value is not _UNSET:
+                setattr(product, field, value)
+                fields_to_update.add(field)
+                changed = True
+
+        if changed:
+            product.updated_at = now
+            to_update.append(product)
+
+    if to_update and fields_to_update:
+        fields_to_update.add("updated_at")
+        Product.objects.bulk_update(
+            to_update,
+            fields=sorted(fields_to_update),
+            batch_size=BULK_BATCH_SIZE,
+        )
+        updated_ids = [p.id for p in to_update]
+        transaction.on_commit(lambda: _invalidate_product_caches(updated_ids))
+
+    return [_to_response_dto(existing_map[dto.id]) for dto in dtos]
+
+
+@transaction.atomic
+def bulk_delete_products(product_ids: list[int]) -> int:
+    """Xóa hàng loạt sản phẩm bằng QuerySet.delete(), trả về số bản ghi đã xóa."""
+    unique_ids = list(dict.fromkeys(product_ids))
+    deleted_count, _ = Product.objects.filter(pk__in=unique_ids).delete()
+    transaction.on_commit(lambda: _invalidate_product_caches(unique_ids))
+    return deleted_count

@@ -21,6 +21,18 @@ class UpdateProductDTO:
     is_active: bool | object = _UNSET
     category_id: int | None | object = _UNSET
 
+
+@dataclass(frozen=True)
+class BulkUpdateProductItemDTO:
+    id: int
+    name: str | object = _UNSET
+    description: str | object = _UNSET
+    price: Decimal | object = _UNSET
+    quantity: int | object = _UNSET
+    is_active: bool | object = _UNSET
+    category_id: int | None | object = _UNSET
+
+
 @dataclass(frozen=True)
 class ProductResponseDTO:
     id: int

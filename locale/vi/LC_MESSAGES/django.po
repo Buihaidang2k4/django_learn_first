@@ -1,0 +1,37 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: vi\n"
+
+msgid "Category name cannot be blank."
+msgstr "Tên danh mục không được để trống."
+
+msgid "Category name already exists."
+msgstr "Tên danh mục đã tồn tại."
+
+msgid "Product name cannot be blank."
+msgstr "Tên sản phẩm không được để trống."
+
+msgid "Price must be greater than 0."
+msgstr "Price phải lớn hơn 0."
+
+msgid "Quantity cannot be negative."
+msgstr "Quantity không được âm."
+
+msgid "category_id must be a positive integer."
+msgstr "category_id phải là số nguyên dương."
+
+msgid "Duplicate ids in list: %(ids)s."
+msgstr "Danh sách bị trùng id: %(ids)s."
+
+msgid "Category with id %(id)s does not exist."
+msgstr "Không tìm thấy danh mục có id %(id)s."
+
+msgid "Categories with ids %(ids)s do not exist."
+msgstr "Category id không tồn tại: %(ids)s."
+
+msgid "Products not found for ids: %(ids)s."
+msgstr "Không tìm thấy sản phẩm với id: %(ids)s."
+
+msgid "Product not found."
+msgstr "Không tìm thấy sản phẩm."

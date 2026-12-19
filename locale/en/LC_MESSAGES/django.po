@@ -1,0 +1,37 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Category name cannot be blank."
+msgstr "Category name cannot be blank."
+
+msgid "Category name already exists."
+msgstr "Category name already exists."
+
+msgid "Product name cannot be blank."
+msgstr "Product name cannot be blank."
+
+msgid "Price must be greater than 0."
+msgstr "Price must be greater than 0."
+
+msgid "Quantity cannot be negative."
+msgstr "Quantity cannot be negative."
+
+msgid "category_id must be a positive integer."
+msgstr "category_id must be a positive integer."
+
+msgid "Duplicate ids in list: %(ids)s."
+msgstr "Duplicate ids in list: %(ids)s."
+
+msgid "Category with id %(id)s does not exist."
+msgstr "Category with id %(id)s does not exist."
+
+msgid "Categories with ids %(ids)s do not exist."
+msgstr "Categories with ids %(ids)s do not exist."
+
+msgid "Products not found for ids: %(ids)s."
+msgstr "Products not found for ids: %(ids)s."
+
+msgid "Product not found."
+msgstr "Product not found."

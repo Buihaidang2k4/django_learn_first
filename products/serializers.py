@@ -1,5 +1,6 @@
 """Serializer kiểm tra và chuẩn hóa dữ liệu đầu vào cho API Product."""
 from decimal import Decimal
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 from .models import Category, Product
 
@@ -13,11 +14,11 @@ class CategorySerializer(serializers.Serializer):
     def validate_name(self, value: str) -> str:
         value = value.strip()
         if not value:
-            raise serializers.ValidationError("Tên danh mục không được để trống.")
+            raise serializers.ValidationError(_("Category name cannot be blank."))
 
         # Chặn tên trùng để trả 400 thay vì IntegrityError (500).
         if Category.objects.filter(name__iexact=value).exists():
-            raise serializers.ValidationError("Tên danh mục đã tồn tại.")
+            raise serializers.ValidationError(_("Category name already exists."))
         return value
 
 
@@ -52,20 +53,81 @@ class ProductWriteSerializer(serializers.Serializer):
     def validate_name(self, value: str) -> str:
         value = value.strip()
         if not value:
-            raise serializers.ValidationError("Tên sản phẩm không được để trống.")
+            raise serializers.ValidationError(_("Product name cannot be blank."))
         return value
 
     def validate_price(self, value: Decimal) -> Decimal:
         if value <= 0:
-            raise serializers.ValidationError("Price phải lớn hơn 0.")
+            raise serializers.ValidationError(_("Price must be greater than 0."))
         return value
 
     def validate_quantity(self, value: int) -> int:
         if value < 0:
-            raise serializers.ValidationError("Quantity không được âm.")
+            raise serializers.ValidationError(_("Quantity cannot be negative."))
         return value
 
     def validate_category_id(self, value: int | None) -> int | None:
         if value is not None and value <= 0:
-            raise serializers.ValidationError("category_id phải là số nguyên dương.")
+            raise serializers.ValidationError(_("category_id must be a positive integer."))
         return value
+
+
+class ProductBulkCreateSerializer(serializers.Serializer):
+    """Dùng cho POST /products/bulk/: tạo nhiều sản phẩm trong 1 request."""
+
+    items = serializers.ListField(
+        child=ProductWriteSerializer(),
+        allow_empty=False,
+        max_length=500,
+    )
+
+
+class ProductBulkUpdateItemSerializer(ProductWriteSerializer):
+    """Một phần tử trong PATCH /products/bulk/: bắt buộc `id`, các field còn lại tùy chọn."""
+
+    id = serializers.IntegerField(min_value=1)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Bỏ required & default cho các field khác để field không gửi lên
+        # sẽ không xuất hiện trong validated_data (service giữ nguyên giá trị cũ).
+        for field_name, field in self.fields.items():
+            if field_name != "id":
+                field.required = False
+                field.default = serializers.empty
+
+
+class ProductBulkUpdateSerializer(serializers.Serializer):
+    """Dùng cho PATCH /products/bulk/: sửa nhiều sản phẩm, mỗi dòng có thể khác nhau."""
+
+    items = serializers.ListField(
+        child=ProductBulkUpdateItemSerializer(),
+        allow_empty=False,
+        max_length=500,
+    )
+
+    def validate_items(self, value: list[dict]) -> list[dict]:
+        seen_ids: set[int] = set()
+        duplicate_ids: list[int] = []
+        for item in value:
+            product_id = item["id"]
+            if product_id in seen_ids:
+                duplicate_ids.append(product_id)
+            seen_ids.add(product_id)
+
+        if duplicate_ids:
+            raise serializers.ValidationError(
+                _("Duplicate ids in list: %(ids)s.")
+                % {"ids": sorted(set(duplicate_ids))}
+            )
+        return value
+
+
+class ProductBulkDeleteSerializer(serializers.Serializer):
+    """Dùng cho DELETE /products/bulk/: xóa nhiều sản phẩm theo danh sách id."""
+
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+        max_length=500,
+    )

@@ -1,17 +1,26 @@
 """API endpoint viết bằng APIView, điều phối HTTP và gọi Service Layer."""
 from dataclasses import asdict
 
+from django.utils.translation import gettext as _
 from rest_framework import permissions, status, mixins, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from commons.permissions import AUTHENTICATED, MANAGER, PUBLIC, STAFF, GroupAccess
 
-from .dto import CreateProductDTO, UpdateProductDTO, _UNSET
+from .dto import (
+    BulkUpdateProductItemDTO,
+    CreateProductDTO,
+    UpdateProductDTO,
+    _UNSET,
+)
 from .models import Category, Product
 from .pagination import ProductPagination
 from .serializers import (
     CategorySerializer,
+    ProductBulkCreateSerializer,
+    ProductBulkDeleteSerializer,
+    ProductBulkUpdateSerializer,
     ProductWriteSerializer, ProductSerializer,
     ProductFilterSerializer,
 )
@@ -96,7 +105,7 @@ class ProductDetailAPIView(APIView):
             product_dto = services.get_product_by_id(pk)
         except Product.DoesNotExist:
             return Response(
-                {"detail": "Không tìm thấy sản phẩm."},
+                {"detail": _("Product not found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(asdict(product_dto), status=status.HTTP_200_OK)
@@ -121,7 +130,7 @@ class ProductDetailAPIView(APIView):
             updated = services.update_product(pk, update_dto)
         except Product.DoesNotExist:
             return Response(
-                {"detail": "Không tìm thấy sản phẩm."},
+                {"detail": _("Product not found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
         except Category.DoesNotExist as exc:
@@ -141,7 +150,7 @@ class ProductDetailAPIView(APIView):
             updated = services.update_product(pk, dto)
         except Product.DoesNotExist:
             return Response(
-                {"detail": "Không tìm thấy sản phẩm."},
+                {"detail": _("Product not found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
         except Category.DoesNotExist as exc:
@@ -157,10 +166,89 @@ class ProductDetailAPIView(APIView):
             services.delete_product(pk)
         except Product.DoesNotExist:
             return Response(
-                {"detail": "Không tìm thấy sản phẩm."},
+                {"detail": _("Product not found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _to_bulk_update_product_dto(validated_data: dict) -> BulkUpdateProductItemDTO:
+    """Map một item đã validate sang BulkUpdateProductItemDTO."""
+    return BulkUpdateProductItemDTO(
+        id=validated_data["id"],
+        name=validated_data.get("name", _UNSET),
+        description=validated_data.get("description", _UNSET),
+        price=validated_data.get("price", _UNSET),
+        quantity=validated_data.get("quantity", _UNSET),
+        is_active=validated_data.get("is_active", _UNSET),
+        category_id=validated_data.get("category_id", _UNSET),
+    )
+
+
+class ProductBulkAPIView(APIView):
+    """POST/PATCH/DELETE /products/bulk/: thao tác hàng loạt qua QuerySet."""
+
+    permission_classes = [GroupAccess]
+    group_access = {
+        "POST": [STAFF, MANAGER],
+        "PATCH": [STAFF, MANAGER],
+        "DELETE": [MANAGER],
+    }
+
+    def post(self, request):
+        serializer = ProductBulkCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        dtos = [_to_create_product_dto(item) for item in serializer.validated_data["items"]]
+        try:
+            created = services.bulk_create_products(dtos)
+        except Category.DoesNotExist as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                "count": len(created),
+                "items": [asdict(item) for item in created],
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    def patch(self, request):
+        serializer = ProductBulkUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        dtos = [
+            _to_bulk_update_product_dto(item)
+            for item in serializer.validated_data["items"]
+        ]
+        try:
+            updated = services.bulk_update_products(dtos)
+        except Product.DoesNotExist as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except Category.DoesNotExist as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                "count": len(updated),
+                "items": [asdict(item) for item in updated],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request):
+        serializer = ProductBulkDeleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        ids = serializer.validated_data["ids"]
+        deleted_count = services.bulk_delete_products(ids)
+        return Response(
+            {
+                "requested_count": len(set(ids)),
+                "deleted_count": deleted_count,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class CategoryListCreateAPIView(APIView):
