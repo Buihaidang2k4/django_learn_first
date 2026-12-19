@@ -1,0 +1,8 @@
+# Tạo network chung một lần để Vault gọi PostgreSQL bằng tên container (không phụ thuộc IP):
+#   docker network create vault-net
+#   docker network connect vault-net my-postgres
+docker run -d --name vault -p 8200:8200 `
+  --network vault-net `
+  -e VAULT_DEV_ROOT_TOKEN_ID=root `
+  -e VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200 `
+  hashicorp/vault:latest

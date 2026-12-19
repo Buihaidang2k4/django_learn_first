@@ -10,7 +10,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Đọc biến môi trường từ file .env; không commit .env lên Git.
 load_dotenv(BASE_DIR / ".env")
 
-# Secret (SECRET_KEY, DB_USER, DB_PASSWORD, DB_NAME) lấy từ Vault nếu có VAULT_ADDR.
+VAULT_DB_CREDS_PATH = os.getenv("VAULT_DB_CREDS_PATH", "database/creds/django-rw")
+
+# Secret (SECRET_KEY, REDIS_URL...) lấy từ Vault KV nếu có VAULT_ADDR.
 # Chưa cấu hình Vault hoặc Vault thiếu khóa nào thì dùng giá trị trong .env.
 _VAULT = load_vault_secrets()
 
@@ -43,6 +45,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -71,17 +74,33 @@ TEMPLATES = [{
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# PostgreSQL connection. Nếu chưa cài PostgreSQL, có thể tạm dùng SQLite
-# bằng cách đổi ENGINE và NAME theo hướng dẫn trong README.
+# PostgreSQL: backend config.db_backend xin user/password động từ Vault
+# (database/creds/django-rw) cho mỗi kết nối mới. Chưa bật Vault thì dùng
+# DB_USER/DB_PASSWORD bên dưới như PostgreSQL thường.
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": get_secret("DB_NAME"),
-        "USER": get_secret("DB_USER"),
-        "PASSWORD": get_secret("DB_PASSWORD"),
-        "HOST": os.getenv("DB_HOST"),
-        "PORT": os.getenv("DB_PORT"),
-        "CONN_MAX_AGE": 60,
+        "ENGINE": "config.db_backend",
+        "NAME": get_secret("DB_NAME", "python_test"),
+        "HOST": os.getenv("DB_HOST", "127.0.0.1"),
+        "PORT": os.getenv("DB_PORT", "5432"),
+        "USER": get_secret("DB_USER", ""),
+        "PASSWORD": get_secret("DB_PASSWORD", ""),
+        "CONN_MAX_AGE": 60,  # Giữ ngắn để kết nối mới dễ bám theo lease 15 phút
+    }
+}
+
+# Redis cache (dùng django-redis). Nếu Redis chưa chạy ở local,
+# IGNORE_EXCEPTIONS=True giúp request vẫn fallback về DB thay vì lỗi 500.
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": get_secret("REDIS_URL", "redis://127.0.0.1:6379/1"),
+        "OPTIONS": {
+            "CLIENT_CLASS": "django_redis.client.DefaultClient",
+            "IGNORE_EXCEPTIONS": True,
+        },
+        "KEY_PREFIX": "product_mgmt",
+        "TIMEOUT": 300,
     }
 }
 
@@ -93,6 +112,11 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "vi"
+LANGUAGES = [
+    ("vi", "Tiếng Việt"),
+    ("en", "English"),
+]
+LOCALE_PATHS = [BASE_DIR / "locale"]
 TIME_ZONE = "Asia/Ho_Chi_Minh"
 USE_I18N = True
 USE_TZ = True

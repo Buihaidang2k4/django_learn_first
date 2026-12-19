@@ -1,24 +1,20 @@
-"""Đọc secret từ HashiCorp Vault (KV v2) để settings.py dùng thay cho .env."""
+"""Đọc secret từ HashiCorp Vault (KV v2 và Dynamic Database Secrets)."""
 import os
+import threading
+import time
 
 import hvac
 from django.core.exceptions import ImproperlyConfigured
 
+_DB_CREDS_LOCK = threading.Lock()
+_DB_CREDS_CACHE: dict[str, object] = {}
 
-def load_vault_secrets() -> dict:
-    """Trả về dict secret lấy từ Vault; trả {} nếu chưa cấu hình VAULT_ADDR.
 
-    Biến môi trường (đặt trong .env hoặc hệ thống):
-      VAULT_ADDR         địa chỉ Vault, ví dụ http://127.0.0.1:8200
-      VAULT_ROLE_ID      }  đăng nhập bằng AppRole (nên dùng)
-      VAULT_SECRET_ID    }
-      VAULT_TOKEN        token trực tiếp (chỉ để thử nhanh)
-      VAULT_MOUNT        tên secrets engine, mặc định "secret"
-      VAULT_SECRET_PATH  đường dẫn secret trong engine, mặc định "django/local"
-    """
+def _build_vault_client() -> hvac.Client | None:
+    """Tạo và xác thực hvac.Client; trả None nếu chưa cấu hình VAULT_ADDR."""
     addr = os.getenv("VAULT_ADDR")
     if not addr:
-        return {}
+        return None
 
     role_id = os.getenv("VAULT_ROLE_ID")
     secret_id = os.getenv("VAULT_SECRET_ID")
@@ -27,9 +23,6 @@ def load_vault_secrets() -> dict:
         raise ImproperlyConfigured(
             "Đã đặt VAULT_ADDR nhưng thiếu VAULT_ROLE_ID + VAULT_SECRET_ID (hoặc VAULT_TOKEN)."
         )
-
-    mount = os.getenv("VAULT_MOUNT", "secret")
-    path = os.getenv("VAULT_SECRET_PATH", "django/local")
 
     try:
         client = hvac.Client(url=addr, timeout=5)
@@ -40,14 +33,89 @@ def load_vault_secrets() -> dict:
             client.token = token
         if not client.is_authenticated():
             raise ImproperlyConfigured("Vault từ chối đăng nhập (sai hoặc hết hạn).")
+        return client
+    except ImproperlyConfigured:
+        raise
+    except Exception as exc:
+        raise ImproperlyConfigured(
+            f"Không kết nối/xác thực được tới Vault {addr}: {type(exc).__name__}"
+        ) from exc
+
+
+def load_vault_secrets() -> dict:
+    """Trả về dict secret lấy từ Vault KV v2; trả {} nếu chưa cấu hình VAULT_ADDR hoặc VAULT_SECRET_PATH."""
+    path = os.getenv("VAULT_SECRET_PATH")
+    if not path:
+        return {}
+
+    client = _build_vault_client()
+    if client is None:
+        return {}
+
+    addr = os.getenv("VAULT_ADDR")
+    mount = os.getenv("VAULT_MOUNT", "secret")
+
+    try:
         response = client.secrets.kv.v2.read_secret_version(
             path=path, mount_point=mount, raise_on_deleted_version=True
         )
-    except ImproperlyConfigured:
-        raise
     except Exception as exc:  # lỗi mạng, không tìm thấy path, không đủ quyền...
         raise ImproperlyConfigured(
             f"Không đọc được secret '{mount}/{path}' từ Vault {addr}: {type(exc).__name__}"
         ) from exc
 
     return response["data"]["data"]
+
+
+def get_dynamic_db_credentials(
+    creds_path: str | None = None,
+    refresh_buffer_seconds: int = 60,
+) -> tuple[str, str] | None:
+    """Lấy username/password động từ Vault Database Secrets Engine (có cache theo lease).
+
+    Tự động xin credential mới trước khi lease hết hạn `refresh_buffer_seconds` giây.
+    Trả về None nếu chưa cấu hình VAULT_ADDR hoặc VAULT_DB_CREDS_PATH.
+    """
+    path = creds_path or os.getenv("VAULT_DB_CREDS_PATH")
+    if not path or not os.getenv("VAULT_ADDR"):
+        return None
+
+    now = time.monotonic()
+    with _DB_CREDS_LOCK:
+        cached_path = _DB_CREDS_CACHE.get("path")
+        expires_at = _DB_CREDS_CACHE.get("expires_at", 0.0)
+        if cached_path == path and now < float(expires_at):
+            return str(_DB_CREDS_CACHE["username"]), str(_DB_CREDS_CACHE["password"])
+
+        client = _build_vault_client()
+        if client is None:
+            return None
+
+        addr = os.getenv("VAULT_ADDR")
+        try:
+            response = client.read(path)
+        except Exception as exc:
+            raise ImproperlyConfigured(
+                f"Không đọc được dynamic DB creds '{path}' từ Vault {addr}: {type(exc).__name__}"
+            ) from exc
+
+        if not response or "data" not in response:
+            raise ImproperlyConfigured(
+                f"Vault không trả về dữ liệu tại '{path}'."
+            )
+
+        data = response["data"]
+        username = data["username"]
+        password = data["password"]
+        lease_duration = int(response.get("lease_duration") or 900)
+        ttl = max(10, lease_duration - refresh_buffer_seconds)
+
+        _DB_CREDS_CACHE.update(
+            {
+                "path": path,
+                "username": username,
+                "password": password,
+                "expires_at": now + ttl,
+            }
+        )
+        return username, password
