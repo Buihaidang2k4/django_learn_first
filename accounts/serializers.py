@@ -7,6 +7,12 @@ from rest_framework.validators import UniqueValidator
 
 User = get_user_model()
 
+__all__ = [
+    "RegisterSerializer",
+    "UserSerializer",
+    "ChangePasswordSerializer",
+]
+
 
 class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(

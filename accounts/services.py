@@ -4,6 +4,11 @@ from django.db import transaction
 
 User = get_user_model()
 
+__all__ = [
+    "register_user",
+    "change_password",
+]
+
 
 @transaction.atomic
 def register_user(

@@ -1,6 +1,11 @@
 """Định nghĩa các bảng Category và Product bằng Django ORM."""
 from django.db import models
 
+__all__ = [
+    "Category",
+    "Product",
+]
+
 
 class Category(models.Model):
     # Tên danh mục không được trùng nhau.

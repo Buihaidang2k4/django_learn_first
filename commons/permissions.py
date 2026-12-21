@@ -1,6 +1,14 @@
 """Phân quyền theo group (nhóm) của Django, không dùng bảng auth_permission."""
 from rest_framework import permissions
 
+__all__ = [
+    "STAFF",
+    "MANAGER",
+    "PUBLIC",
+    "AUTHENTICATED",
+    "GroupAccess",
+]
+
 # Tên các group; được tạo sẵn bằng migration accounts/0003.
 STAFF = "staff"
 MANAGER = "manager"

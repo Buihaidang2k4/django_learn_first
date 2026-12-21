@@ -7,6 +7,12 @@ from commons.dto.responses import api_response
 from . import services
 from .serializers import ChangePasswordSerializer, RegisterSerializer, UserSerializer
 
+__all__ = [
+    "RegisterAPIView",
+    "MeAPIView",
+    "ChangePasswordAPIView",
+]
+
 
 class RegisterAPIView(APIView):
     # Người chưa đăng nhập phải được phép đăng ký.

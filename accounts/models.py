@@ -2,6 +2,11 @@
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
 
+__all__ = [
+    "EmailUserManager",
+    "User",
+]
+
 
 class EmailUserManager(UserManager):
     def get_by_natural_key(self, email):

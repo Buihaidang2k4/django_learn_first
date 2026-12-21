@@ -1,6 +1,8 @@
 """Cấu hình phân trang chung cho API danh sách sản phẩm."""
 from rest_framework.pagination import PageNumberPagination
 
+__all__ = ["ProductPagination"]
+
 
 class ProductPagination(PageNumberPagination):
     # Mỗi trang mặc định có 10 sản phẩm.

@@ -21,6 +21,21 @@ from .dto import (
 )
 from .models import Category, Product
 
+__all__ = [
+    "BULK_BATCH_SIZE",
+    "PRODUCT_CACHE_TTL",
+    "to_response_dto",
+    "list_products",
+    "create_category",
+    "get_product_by_id",
+    "create_product",
+    "update_product",
+    "delete_product",
+    "bulk_create_products",
+    "bulk_update_products",
+    "bulk_delete_products",
+]
+
 BULK_BATCH_SIZE = 500
 PRODUCT_CACHE_TTL = 300
 

@@ -26,6 +26,14 @@ from .serializers import (
 )
 from . import services
 
+__all__ = [
+    "ProductViewSet",
+    "ProductListCreateAPIView",
+    "ProductDetailAPIView",
+    "ProductBulkAPIView",
+    "CategoryListCreateAPIView",
+]
+
 
 def _to_create_product_dto(validated_data: dict) -> CreateProductDTO:
     """Map dữ liệu đã validate từ serializer sang CreateProductDTO."""

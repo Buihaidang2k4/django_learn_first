@@ -1,5 +1,13 @@
 from dataclasses import dataclass
 from decimal import Decimal
+
+__all__ = [
+    "CreateProductDTO",
+    "UpdateProductDTO",
+    "BulkUpdateProductItemDTO",
+    "ProductResponseDTO",
+]
+
 _UNSET = object()
 
 @dataclass(frozen=True)
